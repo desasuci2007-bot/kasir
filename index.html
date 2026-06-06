@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warung Warga - Sistem Kasir</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-100 h-screen flex flex-col md:flex-row overflow-hidden">
+
+    <div class="w-full md:w-2/3 flex flex-col h-full bg-white border-r">
+        <header class="bg-blue-600 text-white p-4 shadow-md">
+            <h1 class="text-xl font-bold"><i class="fas fa-store"></i> Warung Warga</h1>
+        </header>
+        <div id="productGrid" class="flex-1 overflow-y-auto p-4 grid grid-cols-2 md:grid-cols-3 gap-4">
+            <!-- Loading indicator -->
+            <p id="loadingText" class="col-span-full text-center">Memuat produk...</p>
+        </div>
+    </div>
+
+    <div class="w-full md:w-1/3 flex flex-col h-full bg-gray-50">
+        <div class="p-4 bg-gray-200 font-bold border-b">Keranjang Belanja</div>
+        <div id="cartList" class="flex-1 overflow-y-auto p-4 space-y-2">
+            <!-- Keranjang -->
+        </div>
+        <div class="p-4 border-t bg-white">
+            <div class="flex justify-between text-xl font-bold mb-4">
+                <span>Total</span>
+                <span id="totalDisplay">Rp 0</span>
+            </div>
+            <button id="checkoutBtn" class="w-full py-3 bg-green-600 text-white rounded-lg font-bold hover:bg-green-700">Bayar Sekarang</button>
+        </div>
+    </div>
+
+    <script>
+        let products = [];
+        let cart = [];
+
+        async function loadProducts() {
+            try {
+                const response = await fetch('api.php?action=get_products');
+                products = await response.json();
+                document.getElementById('loadingText').classList.add('hidden');
+                renderProducts();
+            } catch (err) {
+                document.getElementById('loadingText').innerText = "Gagal memuat produk.";
+            }
+        }
+
+        function renderProducts() {
+            const grid = document.getElementById('productGrid');
+            grid.innerHTML = products.map(p => `
+                <div class="border rounded-lg p-3 hover:shadow-lg transition cursor-pointer bg-white" onclick="addToCart(${p.id})">
+                    <h3 class="font-bold text-sm">${p.name}</h3>
+                    <p class="text-blue-600 font-bold">Rp ${parseInt(p.sell_price).toLocaleString()}</p>
+                    <p class="text-xs text-gray-400">Stok: ${p.stock}</p>
+                </div>
+            `).join('');
+        }
+
+        function addToCart(id) {
+            const product = products.find(p => p.id == id);
+            if (!product || product.stock <= 0) return alert("Stok habis!");
+            
+            const existing = cart.find(item => item.id == id);
+            if (existing) {
+                existing.qty++;
+            } else {
+                cart.push({ ...product, qty: 1 });
+            }
+            renderCart();
+        }
+
+        function renderCart() {
+            const list = document.getElementById('cartList');
+            const total = cart.reduce((sum, item) => sum + (item.sell_price * item.qty), 0);
+            
+            list.innerHTML = cart.map(item => `
+                <div class="flex justify-between items-center bg-white p-2 rounded shadow-sm border">
+                    <div>
+                        <div class="font-bold text-sm">${item.name}</div>
+                        <div class="text-xs text-gray-500">${item.qty} x Rp ${parseInt(item.sell_price).toLocaleString()}</div>
+                    </div>
+                    <div class="font-bold">Rp ${(item.sell_price * item.qty).toLocaleString()}</div>
+                </div>
+            `).join('');
+            
+            document.getElementById('totalDisplay').innerText = `Rp ${total.toLocaleString()}`;
+        }
+
+        document.getElementById('checkoutBtn').addEventListener('click', async () => {
+            if (cart.length === 0) return alert("Keranjang kosong!");
+            
+            const total = cart.reduce((sum, item) => sum + (item.sell_price * item.qty), 0);
+            const payload = {
+                total: total,
+                total_profit: 0,
+                items: cart.map(i => ({ name: i.name, qty: i.qty, price: i.sell_price, buy_price: i.buy_price }))
+            };
+
+            const res = await fetch('api.php?action=save_transaction', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+
+            const result = await res.json();
+            if(result.status === 'success') {
+                alert("Transaksi Berhasil!");
+                cart = [];
+                renderCart();
+                loadProducts(); 
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', loadProducts);
+    </script>
+</body>
+</html>
